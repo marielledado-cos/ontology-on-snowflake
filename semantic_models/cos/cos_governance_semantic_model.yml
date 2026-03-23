@@ -1,0 +1,309 @@
+name: cos_governance_model
+description: >
+  COS ontology governance and metadata model — provides introspection into
+  the ontology structure itself.
+
+  Use this model to:
+  - Explore what classes exist in the COS ontology and their hierarchy
+  - Understand what relationships are defined between classes
+  - Ask "what is the relationship between Auction and BuyerAccount?"
+  - Discover which mart models back which ontology classes
+  - Audit the ontology for completeness and data quality
+
+  This model queries the ontology METADATA tables (cos_ont_class, cos_ont_relation_def)
+  seeded by dbt, not the business data itself.
+
+tables:
+  # ============================================================
+  # ONTOLOGY CLASS REGISTRY
+  # ============================================================
+  - name: ONT_CLASS
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_SHARED
+      table: COS_ONT_CLASS
+    description: >
+      Registry of all ontology classes in the COS business domain.
+      Each row represents one class (entity type), with its parent class
+      (for hierarchy), whether it is abstract or concrete, and which
+      dbt mart model backs it.
+
+      Analytics engineering analogy: this is like the schema.yml for
+      your ontology — but stored as queryable data, not just YAML files.
+    primary_key:
+      columns:
+        - CLASS_NAME
+    dimensions:
+      - name: CLASS_NAME
+        expr: CLASS_NAME
+        data_type: STRING
+        description: Unique name of the ontology class
+        synonyms: [entity_type, class, type_name, node_type]
+      - name: PARENT_CLASS_NAME
+        expr: PARENT_CLASS_NAME
+        data_type: STRING
+        description: Parent class in the hierarchy (null for root class 'Thing')
+        synonyms: [supertype, parent_type, parent_class, superclass]
+      - name: IS_ABSTRACT
+        expr: IS_ABSTRACT
+        data_type: BOOLEAN
+        description: >
+          Whether this is an abstract class (true) or a concrete class (false).
+          Abstract classes have no rows of their own — they are UNION views.
+          Concrete classes map directly to a mart model table.
+        synonyms: [abstract, is_interface, is_supertype]
+      - name: DESCRIPTION
+        expr: DESCRIPTION
+        data_type: STRING
+        description: Business description of what this class represents
+      - name: TYPE_CLASS
+        expr: TYPE_CLASS
+        data_type: STRING
+        description: Whether this class represents ANALYTICAL or OPERATIONAL data
+        sample_values: [ANALYTICAL, OPERATIONAL]
+      - name: STATUS
+        expr: STATUS
+        data_type: STRING
+        description: Lifecycle status of this class
+        sample_values: [ACTIVE, DEPRECATED, EXPERIMENTAL]
+      - name: MART_MODEL
+        expr: MART_MODEL
+        data_type: STRING
+        description: The dbt mart model that backs this class (null for abstract classes)
+        synonyms: [source_model, dbt_model, backing_table]
+    measures:
+      - name: TOTAL_CLASSES
+        expr: COUNT(CLASS_NAME)
+        data_type: NUMBER
+        description: Total ontology classes
+      - name: TOTAL_ABSTRACT_CLASSES
+        expr: SUM(IS_ABSTRACT::int)
+        data_type: NUMBER
+        description: Abstract (supertype) classes
+      - name: TOTAL_CONCRETE_CLASSES
+        expr: SUM((NOT IS_ABSTRACT)::int)
+        data_type: NUMBER
+        description: Concrete classes backed by mart models
+      - name: TOTAL_ACTIVE_CLASSES
+        expr: SUM((STATUS = 'ACTIVE')::int)
+        data_type: NUMBER
+        description: Active classes (not deprecated)
+
+  # ============================================================
+  # RELATIONSHIP DEFINITIONS
+  # ============================================================
+  - name: ONT_RELATION_DEF
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_SHARED
+      table: COS_ONT_RELATION_DEF
+    description: >
+      Registry of all relationship types in the COS ontology.
+      Each row defines one relationship type (predicate), including:
+      - Which class it goes FROM (domain_class)
+      - Which class it goes TO (range_class)
+      - Cardinality (N:1, 1:N, N:N, 1:1)
+      - The inverse relationship name (bidirectionality)
+
+      Analytics engineering analogy: this is the "entity-relationship diagram"
+      for your domain, stored as queryable data.
+    dimensions:
+      - name: REL_NAME
+        expr: REL_NAME
+        data_type: STRING
+        description: Name of the relationship type
+        synonyms: [relationship_name, predicate, edge_type, link_type, rel_type]
+      - name: DOMAIN_CLASS
+        expr: DOMAIN_CLASS
+        data_type: STRING
+        description: The class this relationship starts from (subject side)
+        synonyms: [from_class, source_class, subject_class]
+      - name: RANGE_CLASS
+        expr: RANGE_CLASS
+        data_type: STRING
+        description: The class this relationship points to (object side)
+        synonyms: [to_class, target_class, object_class]
+      - name: CARDINALITY
+        expr: CARDINALITY
+        data_type: STRING
+        description: >
+          How many instances of each class can participate.
+          N:1 = many-to-one (like a FK column).
+          N:N = many-to-many (like a bridge table).
+        sample_values: ["N:1", "1:N", "N:N", "1:1"]
+        synonyms: [multiplicity, relationship_type, join_type]
+      - name: INVERSE_REL_NAME
+        expr: INVERSE_REL_NAME
+        data_type: STRING
+        description: Name of the inverse relationship (bidirectionality)
+        synonyms: [reverse_relationship, inverse_predicate]
+      - name: IS_HIERARCHICAL
+        expr: IS_HIERARCHICAL
+        data_type: BOOLEAN
+        description: Whether this is a hierarchical/parent-child relationship (for tree traversal)
+      - name: DESCRIPTION
+        expr: DESCRIPTION
+        data_type: STRING
+        description: Business description of what this relationship means
+      - name: STATUS
+        expr: STATUS
+        data_type: STRING
+        description: Lifecycle status of this relationship definition
+        sample_values: [ACTIVE, DEPRECATED]
+      - name: RENDER_HINT
+        expr: RENDER_HINT
+        data_type: STRING
+        description: How to visually render this relationship in graph views
+        sample_values: [directed, undirected, hierarchical]
+    measures:
+      - name: TOTAL_RELATIONSHIP_TYPES
+        expr: COUNT(REL_NAME)
+        data_type: NUMBER
+        description: Total defined relationship types
+      - name: TOTAL_ACTIVE_RELATIONSHIPS
+        expr: SUM((STATUS = 'ACTIVE')::int)
+        data_type: NUMBER
+        description: Active relationship type definitions
+
+# ============================================================
+# RELATIONSHIPS BETWEEN METADATA TABLES
+# ============================================================
+relationships:
+  - name: relation_domain_to_class
+    left_table: ONT_RELATION_DEF
+    right_table: ONT_CLASS
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [DOMAIN_CLASS]
+    right_table_join_columns: [CLASS_NAME]
+
+  - name: relation_range_to_class
+    left_table: ONT_RELATION_DEF
+    right_table: ONT_CLASS
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [RANGE_CLASS]
+    right_table_join_columns: [CLASS_NAME]
+
+# ============================================================
+# FILTERS
+# ============================================================
+filters:
+  - name: concrete_classes_only
+    table: ONT_CLASS
+    expr: IS_ABSTRACT = FALSE
+    description: Only concrete (non-abstract) classes that map to mart models
+
+  - name: abstract_classes_only
+    table: ONT_CLASS
+    expr: IS_ABSTRACT = TRUE
+    description: Only abstract supertype classes
+
+  - name: active_classes
+    table: ONT_CLASS
+    expr: STATUS = 'ACTIVE'
+    description: Only active classes (not deprecated)
+
+  - name: many_to_one_relationships
+    table: ONT_RELATION_DEF
+    expr: CARDINALITY = 'N:1'
+    description: Many-to-one relationships (equivalent to FK columns)
+
+  - name: many_to_many_relationships
+    table: ONT_RELATION_DEF
+    expr: CARDINALITY = 'N:N'
+    description: Many-to-many relationships (equivalent to bridge tables)
+
+# ============================================================
+# VERIFIED QUERIES (ontology introspection)
+# ============================================================
+verified_queries:
+  - name: full_class_hierarchy
+    question: "Show me the full COS ontology class hierarchy"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        COALESCE(PARENT_CLASS_NAME, '(root)') AS parent_class,
+        CLASS_NAME,
+        IS_ABSTRACT,
+        TYPE_CLASS,
+        STATUS,
+        MART_MODEL
+      FROM COS_ONT_CLASS
+      ORDER BY PARENT_CLASS_NAME NULLS FIRST, CLASS_NAME
+
+  - name: relationships_for_class
+    question: "What relationships does the Auction class have?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        r.REL_NAME AS relationship_name,
+        r.DOMAIN_CLASS AS from_class,
+        r.RANGE_CLASS AS to_class,
+        r.CARDINALITY,
+        r.INVERSE_REL_NAME AS inverse_relationship,
+        r.DESCRIPTION
+      FROM COS_ONT_RELATION_DEF r
+      WHERE r.DOMAIN_CLASS = 'Auction' OR r.RANGE_CLASS = 'Auction'
+      ORDER BY r.DOMAIN_CLASS, r.REL_NAME
+
+  - name: concrete_classes_with_backing_models
+    question: "Which ontology classes are backed by which dbt mart models?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        CLASS_NAME,
+        PARENT_CLASS_NAME AS abstract_supertype,
+        MART_MODEL AS dbt_model,
+        TYPE_CLASS,
+        DESCRIPTION
+      FROM COS_ONT_CLASS
+      WHERE IS_ABSTRACT = FALSE
+        AND STATUS = 'ACTIVE'
+        AND MART_MODEL IS NOT NULL
+      ORDER BY PARENT_CLASS_NAME, CLASS_NAME
+
+  - name: classes_reachable_from_auction
+    question: "What classes can be reached from Auction through relationships?"
+    verified_at: "2026-03-23"
+    sql: |
+      -- Direct relationships from Auction
+      SELECT DISTINCT
+        r.RANGE_CLASS AS reachable_class,
+        r.REL_NAME AS via_relationship,
+        1 AS hops
+      FROM COS_ONT_RELATION_DEF r
+      WHERE r.DOMAIN_CLASS = 'Auction' AND r.STATUS = 'ACTIVE'
+
+      UNION ALL
+
+      -- One more hop (2-hop traversal)
+      SELECT DISTINCT
+        r2.RANGE_CLASS AS reachable_class,
+        r1.REL_NAME || ' → ' || r2.REL_NAME AS via_relationship,
+        2 AS hops
+      FROM COS_ONT_RELATION_DEF r1
+      JOIN COS_ONT_RELATION_DEF r2
+        ON r1.RANGE_CLASS = r2.DOMAIN_CLASS
+      WHERE r1.DOMAIN_CLASS = 'Auction'
+        AND r1.STATUS = 'ACTIVE'
+        AND r2.STATUS = 'ACTIVE'
+
+      ORDER BY hops, reachable_class
+
+  - name: ontology_completeness_audit
+    question: "Are all concrete classes properly backed by mart models?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        CLASS_NAME,
+        IS_ABSTRACT,
+        MART_MODEL,
+        CASE
+          WHEN NOT IS_ABSTRACT AND MART_MODEL IS NULL THEN 'MISSING_BACKING_MODEL'
+          WHEN IS_ABSTRACT AND MART_MODEL IS NOT NULL THEN 'ABSTRACT_WITH_BACKING_MODEL'
+          ELSE 'OK'
+        END AS audit_result
+      FROM COS_ONT_CLASS
+      WHERE STATUS = 'ACTIVE'
+      ORDER BY audit_result, CLASS_NAME

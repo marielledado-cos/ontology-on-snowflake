@@ -1,0 +1,543 @@
+name: cos_ontology_model
+description: >
+  COS abstract ontology semantic model — provides polymorphic, cross-type queries
+  using abstract class views (ONT_ORGANIZATION, ONT_PERSON, ONT_TRANSACTION,
+  ONT_ACTIVITY, ONT_RELATIONSHIP).
+
+  Use this model when:
+  - You want to query across multiple entity subtypes simultaneously
+    (e.g., "all organizations in Germany" = BuyerAccounts + SellerAccounts)
+  - You want to traverse relationships without knowing the specific table
+    (e.g., "all transactions involving vehicle X")
+  - You want to count or analyze entities generically
+
+  For queries on specific entity types with full column detail,
+  use the cos_concrete_semantic_model instead.
+
+tables:
+  # ============================================================
+  # ABSTRACT CLASS: ONT_ORGANIZATION
+  # Unifies BuyerAccount + SellerAccount
+  # ============================================================
+  - name: ONT_ORGANIZATION
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_SHARED
+      table: ONT_ORGANIZATION
+    description: >
+      Abstract Organization class unifying BuyerAccount and SellerAccount.
+      Enables cross-type queries: "How many organizations are in Germany?"
+      without needing to UNION buyer and seller tables manually.
+      SUBTYPE column identifies whether each row is a BuyerAccount or SellerAccount.
+    primary_key:
+      columns:
+        - ID
+    dimensions:
+      - name: ID
+        expr: ID
+        data_type: STRING
+        description: Unified organization identifier (buyer_account_key or seller_account_key)
+        synonyms: [organization_id, account_id, entity_id]
+      - name: SUBTYPE
+        expr: SUBTYPE
+        data_type: STRING
+        description: Concrete class of this organization
+        sample_values: [BuyerAccount, SellerAccount]
+        synonyms: [type, organization_type, role, class]
+      - name: NAME
+        expr: NAME
+        data_type: STRING
+        description: Business name of the organization
+        synonyms: [company_name, business_name, dealership_name]
+      - name: CITY
+        expr: CITY
+        data_type: STRING
+        description: City of the organization
+      - name: REGION
+        expr: REGION
+        data_type: STRING
+        description: Region of the organization (available for SellerAccount subtype)
+      - name: ACTIVITY_STATUS
+        expr: ACTIVITY_STATUS
+        data_type: STRING
+        description: Activity status (available for BuyerAccount subtype)
+      - name: FUNNEL_STAGE
+        expr: FUNNEL_STAGE
+        data_type: STRING
+        description: Acquisition funnel stage (available for BuyerAccount subtype)
+      - name: IS_RESTRICTED
+        expr: IS_RESTRICTED
+        data_type: BOOLEAN
+        description: Whether this organization has any operational restrictions
+      - name: CREATED_AT
+        expr: CREATED_AT
+        data_type: TIMESTAMP_NTZ
+        description: When this organization was created on the platform
+      - name: SRC_VIEW
+        expr: SRC_VIEW
+        data_type: STRING
+        description: Source mart model this row originated from
+    measures:
+      - name: TOTAL_ORGANIZATIONS
+        expr: COUNT(ID)
+        data_type: NUMBER
+        description: Total organizations across all subtypes
+      - name: TOTAL_BUYER_ACCOUNTS
+        expr: SUM((SUBTYPE = 'BuyerAccount')::int)
+        data_type: NUMBER
+        description: Count of BuyerAccount subtype organizations
+      - name: TOTAL_SELLER_ACCOUNTS
+        expr: SUM((SUBTYPE = 'SellerAccount')::int)
+        data_type: NUMBER
+        description: Count of SellerAccount subtype organizations
+      - name: TOTAL_RESTRICTED_ORGANIZATIONS
+        expr: SUM(IS_RESTRICTED::int)
+        data_type: NUMBER
+        description: Organizations with operational restrictions
+
+  # ============================================================
+  # ABSTRACT CLASS: ONT_PERSON
+  # Unifies BuyerUser + SellerUser + Inspector
+  # ============================================================
+  - name: ONT_PERSON
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_SHARED
+      table: ONT_PERSON
+    description: >
+      Abstract Person class unifying BuyerUser, SellerUser, and Inspector.
+      Enables cross-role queries: "How many active persons are in the platform?"
+      SUBTYPE column tells you if each row is a BuyerUser, SellerUser, or Inspector.
+    primary_key:
+      columns:
+        - ID
+    dimensions:
+      - name: ID
+        expr: ID
+        data_type: STRING
+        description: Unified person identifier
+        synonyms: [person_id, user_id, entity_id]
+      - name: SUBTYPE
+        expr: SUBTYPE
+        data_type: STRING
+        description: Concrete role of this person
+        sample_values: [BuyerUser, SellerUser, Inspector]
+        synonyms: [role, person_type, user_type]
+      - name: ORGANIZATION_ID
+        expr: ORGANIZATION_ID
+        data_type: STRING
+        description: FK to the organization this person belongs to (WORKS_FOR abstract relationship)
+      - name: ORGANIZATION_SUBTYPE
+        expr: ORGANIZATION_SUBTYPE
+        data_type: STRING
+        description: Type of the organization this person belongs to
+        sample_values: [BuyerAccount, SellerAccount, COS]
+      - name: ORGANIZATION_NAME
+        expr: ORGANIZATION_NAME
+        data_type: STRING
+        description: Name of the organization this person belongs to
+      - name: CITY
+        expr: CITY
+        data_type: STRING
+        description: City of this person (or their organization)
+      - name: REGION
+        expr: REGION
+        data_type: STRING
+        description: Region of this person (or their organization)
+      - name: IS_ACTIVE
+        expr: IS_ACTIVE
+        data_type: BOOLEAN
+        description: Whether this person is currently active (not deleted)
+      - name: CREATED_AT
+        expr: CREATED_AT
+        data_type: TIMESTAMP_NTZ
+        description: When this person joined the platform
+      - name: SRC_VIEW
+        expr: SRC_VIEW
+        data_type: STRING
+        description: Source mart model this row originated from
+    measures:
+      - name: TOTAL_PERSONS
+        expr: COUNT(ID)
+        data_type: NUMBER
+        description: Total persons across all subtypes
+      - name: TOTAL_ACTIVE_PERSONS
+        expr: SUM(IS_ACTIVE::int)
+        data_type: NUMBER
+        description: Active persons (not deleted)
+      - name: TOTAL_BUYER_USERS
+        expr: SUM((SUBTYPE = 'BuyerUser')::int)
+        data_type: NUMBER
+        description: Count of BuyerUser subtype persons
+      - name: TOTAL_SELLER_USERS
+        expr: SUM((SUBTYPE = 'SellerUser')::int)
+        data_type: NUMBER
+        description: Count of SellerUser subtype persons
+      - name: TOTAL_INSPECTORS
+        expr: SUM((SUBTYPE = 'Inspector')::int)
+        data_type: NUMBER
+        description: Count of Inspector subtype persons
+
+  # ============================================================
+  # ABSTRACT CLASS: ONT_TRANSACTION
+  # Unifies Auction + BNPLOrder + GuaranteedPriceRequest
+  # ============================================================
+  - name: ONT_TRANSACTION
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_SHARED
+      table: ONT_TRANSACTION
+    description: >
+      Abstract Transaction class unifying Auction, BNPLOrder, and GuaranteedPriceRequest.
+      Enables cross-type value analysis: "What is the total transaction volume
+      for SellerAccount X across all transaction types?"
+    primary_key:
+      columns:
+        - ID
+    dimensions:
+      - name: ID
+        expr: ID
+        data_type: STRING
+        description: Unified transaction identifier
+        synonyms: [transaction_id, entity_id]
+      - name: SUBTYPE
+        expr: SUBTYPE
+        data_type: STRING
+        description: Concrete transaction type
+        sample_values: [Auction, BNPLOrder, GuaranteedPriceRequest]
+        synonyms: [transaction_type, type, class]
+      - name: SELLER_ACCOUNT_KEY
+        expr: SELLER_ACCOUNT_KEY
+        data_type: STRING
+        description: FK to the seller account involved in this transaction (where applicable)
+      - name: BUYER_ACCOUNT_KEY
+        expr: BUYER_ACCOUNT_KEY
+        data_type: STRING
+        description: FK to the buyer account involved in this transaction (where applicable)
+      - name: VEHICLE_KEY
+        expr: VEHICLE_KEY
+        data_type: STRING
+        description: FK to the vehicle involved in this transaction
+      - name: TRANSACTION_STATUS
+        expr: TRANSACTION_STATUS
+        data_type: STRING
+        description: Current status of the transaction (normalized across subtypes)
+        sample_values: [COMPLETED, IN_PROGRESS, OPEN, APPROVED, DECLINED, FULFILLED]
+      - name: CREATED_AT
+        expr: CREATED_AT
+        data_type: TIMESTAMP_NTZ
+        description: When this transaction was created
+      - name: COMPLETED_AT
+        expr: COMPLETED_AT
+        data_type: TIMESTAMP_NTZ
+        description: When this transaction was completed (null if still open)
+      - name: SRC_VIEW
+        expr: SRC_VIEW
+        data_type: STRING
+        description: Source mart model this row originated from
+    measures:
+      - name: TOTAL_TRANSACTIONS
+        expr: COUNT(ID)
+        data_type: NUMBER
+        description: Total transactions across all subtypes
+      - name: TOTAL_COMPLETED_TRANSACTIONS
+        expr: SUM((TRANSACTION_STATUS = 'COMPLETED')::int)
+        data_type: NUMBER
+        description: Completed transactions
+      - name: TOTAL_TRANSACTION_AMOUNT
+        expr: SUM(AMOUNT)
+        data_type: NUMBER
+        description: Total transaction value across all subtypes
+      - name: TOTAL_AUCTIONS_ABSTRACT
+        expr: SUM((SUBTYPE = 'Auction')::int)
+        data_type: NUMBER
+        description: Count of Auction subtype transactions
+      - name: TOTAL_BNPL_ORDERS_ABSTRACT
+        expr: SUM((SUBTYPE = 'BNPLOrder')::int)
+        data_type: NUMBER
+        description: Count of BNPLOrder subtype transactions
+
+  # ============================================================
+  # ABSTRACT CLASS: ONT_ACTIVITY
+  # Unifies AuctionBid + VehicleInspection
+  # ============================================================
+  - name: ONT_ACTIVITY
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_SHARED
+      table: ONT_ACTIVITY
+    description: >
+      Abstract Activity class unifying AuctionBid and VehicleInspection.
+      Activities are atomic events linked to an auction or vehicle.
+      Enables cross-activity analysis.
+    primary_key:
+      columns:
+        - ID
+    dimensions:
+      - name: ID
+        expr: ID
+        data_type: STRING
+        description: Unified activity identifier
+        synonyms: [activity_id, entity_id, event_id]
+      - name: SUBTYPE
+        expr: SUBTYPE
+        data_type: STRING
+        description: Concrete activity type
+        sample_values: [AuctionBid, VehicleInspection]
+        synonyms: [activity_type, event_type, type]
+      - name: AUCTION_KEY
+        expr: AUCTION_KEY
+        data_type: STRING
+        description: FK to the auction this activity relates to (where applicable)
+      - name: ACTOR_ID
+        expr: ACTOR_ID
+        data_type: STRING
+        description: ID of the entity that performed this activity (buyer, inspector)
+      - name: ACTOR_SUBTYPE
+        expr: ACTOR_SUBTYPE
+        data_type: STRING
+        description: Type of the actor who performed this activity
+        sample_values: [BuyerAccount, Inspector]
+      - name: OCCURRED_AT
+        expr: OCCURRED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when this activity occurred
+      - name: SRC_VIEW
+        expr: SRC_VIEW
+        data_type: STRING
+        description: Source mart model this row originated from
+    measures:
+      - name: TOTAL_ACTIVITIES
+        expr: COUNT(ID)
+        data_type: NUMBER
+        description: Total activities across all subtypes
+      - name: TOTAL_BIDS_ABSTRACT
+        expr: SUM((SUBTYPE = 'AuctionBid')::int)
+        data_type: NUMBER
+        description: Count of AuctionBid activities
+      - name: TOTAL_INSPECTIONS_ABSTRACT
+        expr: SUM((SUBTYPE = 'VehicleInspection')::int)
+        data_type: NUMBER
+        description: Count of VehicleInspection activities
+
+  # ============================================================
+  # RELATIONSHIP VIEW: ONT_RELATIONSHIP
+  # All semantic triples as queryable rows
+  # ============================================================
+  - name: ONT_RELATIONSHIP
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_SHARED
+      table: ONT_RELATIONSHIP
+    description: >
+      Unified relationship/edge table representing all first-class relationships
+      in the COS ontology as semantic triples:
+        subject (entity) → predicate (relationship type) → object (entity)
+
+      This is the knowledge graph concept of treating relationships as first-class
+      objects. Instead of querying FK columns inside tables, you query this view
+      to traverse the graph.
+
+      Use this for:
+      - "What are all entities connected to vehicle X?"
+      - "How many BELONGS_TO relationships exist for buyer accounts created this year?"
+      - "Show me all relationships where BuyerAccount Y is the object"
+    primary_key:
+      columns: []
+    dimensions:
+      - name: SUBJECT_ID
+        expr: SUBJECT_ID
+        data_type: STRING
+        description: ID of the source entity in the relationship (the "from" node)
+        synonyms: [from_id, source_id, subject]
+      - name: SUBJECT_TYPE
+        expr: SUBJECT_TYPE
+        data_type: STRING
+        description: Ontology class of the subject entity
+        sample_values: [BuyerUser, SellerUser, Auction, AuctionBid, BNPLOrder, GuaranteedPriceRequest, VehicleInspection, OperationsCase]
+        synonyms: [from_type, source_type]
+      - name: PREDICATE
+        expr: PREDICATE
+        data_type: STRING
+        description: The relationship type (the "edge label")
+        sample_values: [BELONGS_TO, INVOLVES, LISTED_BY, WON_BY, PLACED_FOR, PLACED_BY, INSPECTS, FUNDS, REQUESTED_BY, PRICES, COVERS]
+        synonyms: [relationship_type, rel_type, edge_type, link_type]
+      - name: OBJECT_ID
+        expr: OBJECT_ID
+        data_type: STRING
+        description: ID of the target entity in the relationship (the "to" node)
+        synonyms: [to_id, target_id, object]
+      - name: OBJECT_TYPE
+        expr: OBJECT_TYPE
+        data_type: STRING
+        description: Ontology class of the object entity
+        sample_values: [BuyerAccount, SellerAccount, Vehicle, Auction]
+        synonyms: [to_type, target_type]
+      - name: EFFECTIVE_START
+        expr: EFFECTIVE_START
+        data_type: TIMESTAMP_NTZ
+        description: When this relationship became valid (temporal start)
+      - name: EFFECTIVE_END
+        expr: EFFECTIVE_END
+        data_type: TIMESTAMP_NTZ
+        description: When this relationship ended (null = currently active)
+    measures:
+      - name: TOTAL_RELATIONSHIPS
+        expr: COUNT(SUBJECT_ID)
+        data_type: NUMBER
+        description: Total number of relationships in the graph
+      - name: TOTAL_ACTIVE_RELATIONSHIPS
+        expr: SUM((EFFECTIVE_END IS NULL)::int)
+        data_type: NUMBER
+        description: Currently active relationships (no end date)
+
+# ============================================================
+# RELATIONSHIPS BETWEEN ABSTRACT VIEWS
+# ============================================================
+relationships:
+  - name: person_works_for_organization
+    left_table: ONT_PERSON
+    right_table: ONT_ORGANIZATION
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [ORGANIZATION_ID]
+    right_table_join_columns: [ID]
+
+  - name: transaction_involves_vehicle_abstract
+    left_table: ONT_TRANSACTION
+    right_table: ONT_RELATIONSHIP
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [ID]
+    right_table_join_columns: [SUBJECT_ID]
+
+# ============================================================
+# FILTERS
+# ============================================================
+filters:
+  - name: buyer_accounts_only
+    table: ONT_ORGANIZATION
+    expr: SUBTYPE = 'BuyerAccount'
+    description: Filter to buyer accounts only
+
+  - name: seller_accounts_only
+    table: ONT_ORGANIZATION
+    expr: SUBTYPE = 'SellerAccount'
+    description: Filter to seller accounts only
+
+  - name: inspectors_only
+    table: ONT_PERSON
+    expr: SUBTYPE = 'Inspector'
+    description: Filter to inspectors only
+
+  - name: active_persons_only
+    table: ONT_PERSON
+    expr: IS_ACTIVE = TRUE
+    description: Only currently active persons
+
+  - name: completed_transactions_only
+    table: ONT_TRANSACTION
+    expr: TRANSACTION_STATUS = 'COMPLETED'
+    description: Only completed transactions
+
+  - name: belongs_to_relationships
+    table: ONT_RELATIONSHIP
+    expr: PREDICATE = 'BELONGS_TO'
+    description: Only organizational membership relationships
+
+  - name: auction_relationships
+    table: ONT_RELATIONSHIP
+    expr: SUBJECT_TYPE = 'Auction' OR OBJECT_TYPE = 'Auction'
+    description: All relationships involving an Auction
+
+# ============================================================
+# VERIFIED QUERIES (polymorphic cross-type queries)
+# ============================================================
+verified_queries:
+  - name: all_organizations_by_city
+    question: "How many buyer and seller accounts are there in each city?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        CITY,
+        SUM((SUBTYPE = 'BuyerAccount')::int) AS buyer_accounts,
+        SUM((SUBTYPE = 'SellerAccount')::int) AS seller_accounts,
+        COUNT(ID) AS total_organizations
+      FROM ONT_ORGANIZATION
+      WHERE CITY IS NOT NULL
+      GROUP BY CITY
+      ORDER BY total_organizations DESC
+
+  - name: persons_by_role_and_region
+    question: "How many persons are on the platform broken down by role and region?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        SUBTYPE AS role,
+        REGION,
+        COUNT(ID) AS total_persons,
+        SUM(IS_ACTIVE::int) AS active_persons
+      FROM ONT_PERSON
+      WHERE REGION IS NOT NULL
+      GROUP BY SUBTYPE, REGION
+      ORDER BY SUBTYPE, total_persons DESC
+
+  - name: vehicle_relationship_graph
+    question: "What are all entities connected to a given vehicle?"
+    verified_at: "2026-03-23"
+    sql: |
+      -- Find all entities that have a direct relationship to a specific vehicle
+      -- Replace 'VEHICLE_KEY_HERE' with the actual vehicle key
+      SELECT
+        r.PREDICATE AS relationship_type,
+        r.SUBJECT_TYPE AS connected_entity_type,
+        r.SUBJECT_ID AS connected_entity_id,
+        r.EFFECTIVE_START,
+        r.EFFECTIVE_END
+      FROM ONT_RELATIONSHIP r
+      WHERE r.OBJECT_TYPE = 'Vehicle'
+        AND r.OBJECT_ID = 'VEHICLE_KEY_HERE'
+      ORDER BY r.EFFECTIVE_START DESC
+
+  - name: seller_all_transaction_types
+    question: "For a given seller account, show all transaction types they have been involved in"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        t.SUBTYPE AS transaction_type,
+        COUNT(t.ID) AS total_transactions,
+        SUM(CASE WHEN t.TRANSACTION_STATUS = 'COMPLETED' THEN 1 ELSE 0 END) AS completed,
+        SUM(t.AMOUNT) AS total_value
+      FROM ONT_TRANSACTION t
+      WHERE t.SELLER_ACCOUNT_KEY = 'SELLER_ACCOUNT_KEY_HERE'
+      GROUP BY t.SUBTYPE
+      ORDER BY total_transactions DESC
+
+  - name: cross_type_activity_timeline
+    question: "Show a unified timeline of all activities and transactions for a specific buyer account"
+    verified_at: "2026-03-23"
+    sql: |
+      -- Transactions involving this buyer as winner
+      SELECT
+        'Transaction' AS event_category,
+        t.SUBTYPE AS event_type,
+        t.ID AS event_id,
+        t.CREATED_AT AS event_at,
+        t.TRANSACTION_STATUS AS status
+      FROM ONT_TRANSACTION t
+      WHERE t.BUYER_ACCOUNT_KEY = 'BUYER_ACCOUNT_KEY_HERE'
+
+      UNION ALL
+
+      -- Activities performed by this buyer (bids)
+      SELECT
+        'Activity' AS event_category,
+        a.SUBTYPE AS event_type,
+        a.ID AS event_id,
+        a.OCCURRED_AT AS event_at,
+        NULL AS status
+      FROM ONT_ACTIVITY a
+      WHERE a.ACTOR_ID = 'BUYER_ACCOUNT_KEY_HERE'
+        AND a.ACTOR_SUBTYPE = 'BuyerAccount'
+
+      ORDER BY event_at DESC

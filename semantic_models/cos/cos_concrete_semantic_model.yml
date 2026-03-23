@@ -1,0 +1,886 @@
+name: cos_knowledge_graph
+description: >
+  COS (Car On Sale) marketplace knowledge graph — concrete semantic model.
+  Provides high-performance queries across specific entity types:
+  BuyerAccount, SellerAccount, BuyerUser, SellerUser, Vehicle, Inspector,
+  Auction, AuctionBid, VehicleInspection, OperationsCase,
+  BNPLOrder, and GuaranteedPriceRequest.
+  Use this model when you know which specific entity type you are querying.
+  For cross-type polymorphic queries, use the cos_ontology_model.
+
+tables:
+  # ============================================================
+  # ORGANIZATION ENTITIES
+  # ============================================================
+  - name: BUYER_ACCOUNT
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_BUSINESS_ENTITIES
+      table: BUYER_ACCOUNT_SEMANTIC_VIEW
+    description: "Dealerships and companies that purchase vehicles at COS auctions. One row per buyer account."
+    primary_key:
+      columns:
+        - BUYER_ACCOUNT_KEY
+    dimensions:
+      - name: BUYER_ACCOUNT_KEY
+        expr: BUYER_ACCOUNT_KEY
+        data_type: STRING
+        description: Surrogate key for the buyer account
+        synonyms: [buyer_id, account_id, buyer_account_id]
+      - name: BUYER_ACCOUNT_UUID
+        expr: BUYER_ACCOUNT_UUID
+        data_type: STRING
+        description: UUID for the buyer account (used in application layer)
+      - name: BUYER_ACCOUNT_BUSINESS_NAME
+        expr: BUYER_ACCOUNT_BUSINESS_NAME
+        data_type: STRING
+        description: Legal business name of the buyer dealership
+        synonyms: [company_name, dealership_name, buyer_name]
+      - name: BUYER_ACCOUNT_CITY
+        expr: BUYER_ACCOUNT_CITY
+        data_type: STRING
+        description: City where the buyer account is located
+        synonyms: [city, location]
+      - name: BUYER_ACCOUNT_ACTIVITY_STATUS
+        expr: BUYER_ACCOUNT_ACTIVITY_STATUS
+        data_type: STRING
+        description: "Current activity status of the buyer (e.g., Active, Churned, At Risk)"
+        sample_values: [Active, Churned, At Risk, New]
+      - name: BUYER_ACCOUNT_FUNNEL_STAGE
+        expr: BUYER_ACCOUNT_FUNNEL_STAGE
+        data_type: STRING
+        description: Acquisition funnel stage of this buyer account
+      - name: BUYER_ACCOUNT_MERCEDES_BENZ_GROUPS
+        expr: BUYER_ACCOUNT_MERCEDES_BENZ_GROUPS
+        data_type: STRING
+        description: MB group membership if this account belongs to a Mercedes-Benz dealer group
+      - name: BUYER_ACCOUNT_CREATED_AT
+        expr: BUYER_ACCOUNT_CREATED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the buyer account was created
+      - name: BUYER_ACCOUNT_FULLY_REGISTERED_AT
+        expr: BUYER_ACCOUNT_FULLY_REGISTERED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the buyer account completed full KYC registration
+    measures:
+      - name: TOTAL_BUYER_ACCOUNTS
+        expr: COUNT(BUYER_ACCOUNT_KEY)
+        data_type: NUMBER
+        description: Total number of buyer accounts
+      - name: TOTAL_BIDDING_PROHIBITED_ACCOUNTS
+        expr: SUM(BUYER_ACCOUNT_BIDDING_PROHIBITED::int)
+        data_type: NUMBER
+        description: Number of buyer accounts currently prohibited from bidding
+      - name: TOTAL_FULLY_REGISTERED_ACCOUNTS
+        expr: SUM((BUYER_ACCOUNT_FULLY_REGISTERED_AT IS NOT NULL)::int)
+        data_type: NUMBER
+        description: Number of buyer accounts that have completed full KYC registration
+
+  - name: SELLER_ACCOUNT
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_BUSINESS_ENTITIES
+      table: SELLER_ACCOUNT_SEMANTIC_VIEW
+    description: "Dealerships and companies that list vehicles for sale at COS auctions. One row per seller account."
+    primary_key:
+      columns:
+        - SELLER_ACCOUNT_KEY
+    dimensions:
+      - name: SELLER_ACCOUNT_KEY
+        expr: SELLER_ACCOUNT_KEY
+        data_type: STRING
+        description: Surrogate key for the seller account
+        synonyms: [seller_id, account_id, seller_account_id]
+      - name: SELLER_ACCOUNT_BUSINESS_NAME
+        expr: SELLER_ACCOUNT_BUSINESS_NAME
+        data_type: STRING
+        description: Legal business name of the seller dealership
+        synonyms: [company_name, dealership_name, seller_name]
+      - name: SELLER_ACCOUNT_DEALERSHIP_TYPE
+        expr: SELLER_ACCOUNT_DEALERSHIP_TYPE
+        data_type: STRING
+        description: Type of dealership (e.g., franchise, independent)
+      - name: SELLER_ACCOUNT_DEALERSHIP_GROUP_NAME
+        expr: SELLER_ACCOUNT_DEALERSHIP_GROUP_NAME
+        data_type: STRING
+        description: Name of the dealer group this account belongs to
+      - name: SELLER_ACCOUNT_CITY
+        expr: SELLER_ACCOUNT_CITY
+        data_type: STRING
+        description: City where the seller account is located
+      - name: SELLER_ACCOUNT_REGION
+        expr: SELLER_ACCOUNT_REGION
+        data_type: STRING
+        description: Region (state/province) of the seller account
+      - name: IS_TOYOTA_ACCOUNT
+        expr: IS_TOYOTA_ACCOUNT
+        data_type: BOOLEAN
+        description: Whether this seller account is a Toyota partner dealership
+      - name: SELLER_ACCOUNT_CREATED_AT
+        expr: SELLER_ACCOUNT_CREATED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the seller account was created
+      - name: SELLER_ACCOUNT_FIRST_SALE_DATE
+        expr: SELLER_ACCOUNT_FIRST_SALE_DATE
+        data_type: DATE
+        description: Date of this seller account's first successful vehicle sale
+    measures:
+      - name: TOTAL_SELLER_ACCOUNTS
+        expr: COUNT(SELLER_ACCOUNT_KEY)
+        data_type: NUMBER
+        description: Total number of seller accounts
+      - name: TOTAL_ACCOUNTS_WITH_SALES
+        expr: SUM((SELLER_ACCOUNT_FIRST_SALE_DATE IS NOT NULL)::int)
+        data_type: NUMBER
+        description: Number of seller accounts that have completed at least one sale
+
+  # ============================================================
+  # ASSET ENTITIES
+  # ============================================================
+  - name: VEHICLE
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_BUSINESS_ENTITIES
+      table: VEHICLE_SEMANTIC_VIEW
+    description: "Physical cars listed and sold on the COS marketplace. One row per vehicle (VIN level)."
+    primary_key:
+      columns:
+        - VEHICLE_KEY
+    dimensions:
+      - name: VEHICLE_KEY
+        expr: VEHICLE_KEY
+        data_type: STRING
+        description: Surrogate key for the vehicle
+        synonyms: [vehicle_id, car_id]
+      - name: VIN
+        expr: VIN
+        data_type: STRING
+        description: Vehicle Identification Number — globally unique physical identifier
+        synonyms: [vehicle_vin, chassis_number]
+      - name: VEHICLE_MAKE
+        expr: VEHICLE_MAKE
+        data_type: STRING
+        description: Vehicle manufacturer (e.g., BMW, Volkswagen)
+        synonyms: [make, manufacturer, brand]
+      - name: VEHICLE_MODEL
+        expr: VEHICLE_MODEL
+        data_type: STRING
+        description: Vehicle model name
+        synonyms: [model, car_model]
+      - name: VEHICLE_CLEAN_MAKE
+        expr: VEHICLE_CLEAN_MAKE
+        data_type: STRING
+        description: Standardized/normalized vehicle make
+      - name: VEHICLE_FIRST_REGISTRATION_MONTH
+        expr: VEHICLE_FIRST_REGISTRATION_MONTH
+        data_type: STRING
+        description: "Month and year of first registration (format: YYYY-MM)"
+        synonyms: [registration_date, first_registered]
+      - name: VEHICLE_COUNTRY_OF_LAST_REGISTRATION
+        expr: VEHICLE_COUNTRY_OF_LAST_REGISTRATION
+        data_type: STRING
+        description: Country where vehicle was last registered
+      - name: VEHICLE_HAD_ACCIDENT
+        expr: VEHICLE_HAD_ACCIDENT
+        data_type: BOOLEAN
+        description: Whether the vehicle has a recorded accident history
+      - name: VEHICLE_IS_INSPECTED_BY_COS
+        expr: VEHICLE_IS_INSPECTED_BY_COS
+        data_type: BOOLEAN
+        description: Whether the vehicle was physically inspected by a COS inspector
+      - name: VEHICLE_IS_SOLD
+        expr: VEHICLE_IS_SOLD
+        data_type: BOOLEAN
+        description: Whether the vehicle has been successfully sold via a COS auction
+      - name: VEHICLE_EURO_EMISSION_NORM
+        expr: VEHICLE_EURO_EMISSION_NORM
+        data_type: STRING
+        description: European emission standard classification
+    measures:
+      - name: TOTAL_VEHICLES
+        expr: COUNT(VEHICLE_KEY)
+        data_type: NUMBER
+        description: Total number of vehicles in the system
+      - name: TOTAL_SOLD_VEHICLES
+        expr: SUM(VEHICLE_IS_SOLD::int)
+        data_type: NUMBER
+        description: Number of vehicles successfully sold
+      - name: TOTAL_COS_INSPECTED_VEHICLES
+        expr: SUM(VEHICLE_IS_INSPECTED_BY_COS::int)
+        data_type: NUMBER
+        description: Number of vehicles that received a COS inspection
+      - name: AVG_VEHICLE_MILEAGE
+        expr: AVG(VEHICLE_MILEAGE)
+        data_type: NUMBER
+        description: Average mileage across all vehicles
+      - name: AVG_DAT_ESTIMATED_VALUE
+        expr: AVG(DAT_ESTIMATED_VEHICLE_WITHOUT_EQUIPMENT_AMOUNT)
+        data_type: NUMBER
+        description: Average DAT market value estimate across vehicles
+
+  # ============================================================
+  # TRANSACTION ENTITIES
+  # ============================================================
+  - name: AUCTION
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_CORE_PROCESSES
+      table: AUCTIONS_SEMANTIC_VIEW
+    description: >
+      The central process of the COS marketplace: a vehicle offered for sale via competitive bidding.
+      Hub entity connecting Vehicle, SellerAccount, BuyerAccount, Inspector, BNPL, GPR, and Transport.
+      One row per auction.
+    primary_key:
+      columns:
+        - AUCTION_KEY
+    dimensions:
+      - name: AUCTION_KEY
+        expr: AUCTION_KEY
+        data_type: STRING
+        description: Surrogate key for the auction
+        synonyms: [auction_id]
+      - name: VEHICLE_KEY
+        expr: VEHICLE_KEY
+        data_type: STRING
+        description: FK to the vehicle being auctioned (INVOLVES relationship)
+      - name: SELLER_ACCOUNT_KEY
+        expr: SELLER_ACCOUNT_KEY
+        data_type: STRING
+        description: FK to the seller account (LISTED_BY relationship)
+      - name: HIGHEST_BIDDER_ACCOUNT_KEY
+        expr: HIGHEST_BIDDER_ACCOUNT_KEY
+        data_type: STRING
+        description: FK to the winning buyer account (WON_BY relationship — only set when is_successful=true)
+      - name: SELLER_ACCOUNT_BUSINESS_NAME
+        expr: SELLER_ACCOUNT_BUSINESS_NAME
+        data_type: STRING
+        description: Business name of the seller dealership
+      - name: HIGHEST_BIDDER_ACCOUNT_BUSINESS_NAME
+        expr: HIGHEST_BIDDER_ACCOUNT_BUSINESS_NAME
+        data_type: STRING
+        description: Business name of the winning buyer dealership
+      - name: VEHICLE_MAKE
+        expr: VEHICLE_MAKE
+        data_type: STRING
+        description: Make of the vehicle in this auction
+        synonyms: [car_make, brand]
+      - name: VEHICLE_LOCATION_COUNTRY_CODE
+        expr: VEHICLE_LOCATION_COUNTRY_CODE
+        data_type: STRING
+        description: Country where the vehicle is physically located
+      - name: IS_SUCCESSFUL
+        expr: IS_SUCCESSFUL
+        data_type: BOOLEAN
+        description: Whether the auction ended with a completed sale
+        synonyms: [sold, completed, won]
+      - name: IS_STARTPHASE
+        expr: IS_STARTPHASE
+        data_type: BOOLEAN
+        description: Whether the seller was in the COS startphase program at time of auction
+      - name: IS_AUCTION_PURCHASED_VIA_BNPL
+        expr: IS_AUCTION_PURCHASED_VIA_BNPL
+        data_type: BOOLEAN
+        description: Whether the buyer used Buy-Now-Pay-Later financing for this auction
+      - name: DOMESTIC_CROSS_BORDER
+        expr: DOMESTIC_CROSS_BORDER
+        data_type: STRING
+        description: Whether this was a domestic or cross-border purchase
+        sample_values: [Domestic, Cross-Border]
+      - name: AUCTION_CREATED_AT
+        expr: AUCTION_CREATED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the auction was created
+      - name: AUCTION_REFERENCE_AT
+        expr: AUCTION_REFERENCE_AT
+        data_type: TIMESTAMP_NTZ
+        description: Reference date for the auction (key reporting date)
+      - name: AUCTION_PURCHASE_CONFIRMED_AT
+        expr: AUCTION_PURCHASE_CONFIRMED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the purchase was confirmed
+    measures:
+      - name: TOTAL_AUCTIONS
+        expr: COUNT(AUCTION_KEY)
+        data_type: NUMBER
+        description: Total number of auctions
+      - name: TOTAL_SUCCESSFUL_AUCTIONS
+        expr: SUM(IS_SUCCESSFUL::int)
+        data_type: NUMBER
+        description: Number of auctions that resulted in a completed sale
+      - name: CONVERSION_RATE
+        expr: SUM(IS_SUCCESSFUL::int) / NULLIF(COUNT(AUCTION_KEY), 0)
+        data_type: NUMBER
+        description: Ratio of successful auctions to total auctions
+      - name: TOTAL_GMV
+        expr: SUM(AUCTION_GMV)
+        data_type: NUMBER
+        description: Total Gross Merchandise Value across all successful auctions
+      - name: AVG_BIDS_PER_AUCTION
+        expr: AVG(AUCTION_BIDS_QTY)
+        data_type: NUMBER
+        description: Average number of bids per auction
+      - name: AVG_VIEWS_PER_AUCTION
+        expr: AVG(AUCTION_VIEWS_QTY)
+        data_type: NUMBER
+        description: Average number of views per auction
+
+  - name: BNPL_ORDER
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_ADDITIONAL_SERVICES
+      table: BUY_NOW_PAY_LATER_ORDER_SEMANTIC_VIEW
+    description: >
+      Buy-Now-Pay-Later financing orders placed by buyers to fund auction purchases.
+      Each BNPL order FUNDS exactly one Auction and is REQUESTED_BY one BuyerAccount.
+      One row per BNPL order.
+    primary_key:
+      columns:
+        - BUY_NOW_PAY_LATER_ORDER_KEY
+    dimensions:
+      - name: BUY_NOW_PAY_LATER_ORDER_KEY
+        expr: BUY_NOW_PAY_LATER_ORDER_KEY
+        data_type: STRING
+        description: Surrogate key for the BNPL order
+        synonyms: [bnpl_id, bnpl_order_id]
+      - name: AUCTION_KEY
+        expr: AUCTION_KEY
+        data_type: STRING
+        description: FK to the auction this BNPL order funds (FUNDS relationship)
+      - name: BUYER_ACCOUNT_KEY
+        expr: BUYER_ACCOUNT_KEY
+        data_type: STRING
+        description: FK to the buyer account requesting BNPL (REQUESTED_BY relationship)
+      - name: BNPL_ORDER_STATUS
+        expr: BNPL_ORDER_STATUS
+        data_type: STRING
+        description: Current status of the BNPL order
+        sample_values: [PENDING, APPROVED, COMPLETED, DECLINED]
+      - name: IS_BNPL_BOOKED
+        expr: IS_BNPL_BOOKED
+        data_type: BOOLEAN
+        description: Whether the BNPL order has been booked
+      - name: BNPL_CREATED_AT
+        expr: BNPL_CREATED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the BNPL order was created
+    measures:
+      - name: TOTAL_BNPL_ORDERS
+        expr: COUNT(BUY_NOW_PAY_LATER_ORDER_KEY)
+        data_type: NUMBER
+        description: Total BNPL orders
+      - name: TOTAL_BNPL_APPROVED
+        expr: SUM(IS_BNPL_AUCTION_APPROVED::int)
+        data_type: NUMBER
+        description: Number of approved BNPL orders
+      - name: TOTAL_BNPL_FEE_GROSS
+        expr: SUM(BNPL_FEE_AMOUNT_GROSS)
+        data_type: NUMBER
+        description: Total BNPL fee revenue (gross)
+      - name: AVG_HOURS_TO_APPROVAL
+        expr: AVG(HOURS_FROM_BNPL_CREATED_TO_APPROVED)
+        data_type: NUMBER
+        description: Average hours from BNPL creation to approval decision
+
+  - name: GPR
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_ADDITIONAL_SERVICES
+      table: GUARANTEED_PRICE_REQUEST_SEMANTIC_VIEW
+    description: >
+      Guaranteed Price Requests: sellers request a guaranteed minimum price for their vehicle.
+      GPR PRICES one Vehicle, is REQUESTED_BY one SellerAccount, and may LINK_TO an Auction.
+      One row per GPR.
+    primary_key:
+      columns:
+        - GPR_KEY
+    dimensions:
+      - name: GPR_KEY
+        expr: GPR_KEY
+        data_type: STRING
+        description: Surrogate key for the GPR
+        synonyms: [gpr_id, guaranteed_price_request_id]
+      - name: SELLER_ACCOUNT_KEY
+        expr: SELLER_ACCOUNT_KEY
+        data_type: STRING
+        description: FK to the seller account requesting the GPR (REQUESTED_BY relationship)
+      - name: VEHICLE_KEY
+        expr: VEHICLE_KEY
+        data_type: STRING
+        description: FK to the vehicle being priced (PRICES relationship)
+      - name: GPR_STATUS
+        expr: GPR_STATUS
+        data_type: STRING
+        description: Current status of the GPR
+      - name: IS_GP_REQUESTED
+        expr: IS_GP_REQUESTED
+        data_type: BOOLEAN
+        description: Whether the GPR has been formally submitted
+      - name: IS_GP_FULFILLED
+        expr: IS_GP_FULFILLED
+        data_type: BOOLEAN
+        description: Whether the GPR has been fulfilled (price provided)
+      - name: IS_GP_BOOKED
+        expr: IS_GP_BOOKED
+        data_type: BOOLEAN
+        description: Whether the GPR led to an inspection booking
+      - name: GPR_CREATED_AT
+        expr: GPR_CREATED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the GPR was created
+    measures:
+      - name: TOTAL_GPRS
+        expr: COUNT(GPR_KEY)
+        data_type: NUMBER
+        description: Total GPRs
+      - name: TOTAL_GPRS_FULFILLED
+        expr: SUM(IS_GP_FULFILLED::int)
+        data_type: NUMBER
+        description: GPRs that received a guaranteed price
+      - name: GPR_FULFILLMENT_RATE
+        expr: SUM(IS_GP_FULFILLED::int) / NULLIF(COUNT(GPR_KEY), 0)
+        data_type: NUMBER
+        description: Ratio of fulfilled GPRs to total submitted GPRs
+      - name: AVG_GUARANTEED_PRICE
+        expr: AVG(GUARANTEED_PRICE)
+        data_type: NUMBER
+        description: Average guaranteed price across fulfilled GPRs
+      - name: AVG_GPR_RESPONSE_TIME_MINUTES
+        expr: AVG(GPR_RESPONSE_TIME_MINUTES)
+        data_type: NUMBER
+        description: Average response time in minutes from submission to fulfillment
+
+  # ============================================================
+  # ACTIVITY ENTITIES
+  # ============================================================
+  - name: AUCTION_BID
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_CORE_PROCESSES
+      table: AUCTION_BID_SEMANTIC_VIEW
+    description: >
+      Individual bids placed by buyers on auctions.
+      This is a relationship-as-entity: each bid is PLACED_FOR an Auction
+      and PLACED_BY a BuyerAccount. One row per bid.
+    primary_key:
+      columns:
+        - AUCTION_BID_KEY
+    dimensions:
+      - name: AUCTION_BID_KEY
+        expr: AUCTION_BID_KEY
+        data_type: STRING
+        description: Surrogate key for the individual bid
+      - name: AUCTION_KEY
+        expr: AUCTION_KEY
+        data_type: STRING
+        description: FK to the auction this bid was placed on (PLACED_FOR relationship)
+      - name: BIDDING_ACCOUNT_KEY
+        expr: BIDDING_ACCOUNT_KEY
+        data_type: STRING
+        description: FK to the buyer account placing the bid (PLACED_BY relationship)
+      - name: AUCTION_BID_DEVICE
+        expr: AUCTION_BID_DEVICE
+        data_type: STRING
+        description: Device used to place the bid
+        sample_values: [mobile, browser]
+      - name: IS_HOT_BID
+        expr: IS_HOT_BID
+        data_type: BOOLEAN
+        description: Whether this bid was placed during the hot-bid (final seconds) phase
+      - name: IS_AUTO_BID
+        expr: IS_AUTO_BID
+        data_type: BOOLEAN
+        description: Whether this bid was placed automatically by the auto-bid system
+      - name: IS_DOMESTIC_BID
+        expr: IS_DOMESTIC_BID
+        data_type: BOOLEAN
+        description: Whether this bid is from a buyer in the same country as the vehicle
+      - name: AUCTION_BID_AT
+        expr: AUCTION_BID_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the bid was placed
+    measures:
+      - name: TOTAL_BIDS
+        expr: COUNT(AUCTION_BID_KEY)
+        data_type: NUMBER
+        description: Total bids placed
+      - name: TOTAL_HOT_BIDS
+        expr: SUM(IS_HOT_BID::int)
+        data_type: NUMBER
+        description: Number of hot bids (last-second bids during hot phase)
+      - name: AVG_BID_VALUE
+        expr: AVG(BID_VALUE)
+        data_type: NUMBER
+        description: Average bid value
+      - name: AVG_BID_TO_MAP_RATIO
+        expr: AVG(BID_TO_MAP_RATIO)
+        data_type: NUMBER
+        description: Average ratio of bid value to minimum ask price
+
+  - name: VEHICLE_INSPECTION
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_CORE_PROCESSES
+      table: VEHICLE_INSPECTION_SEMANTIC_VIEW
+    description: >
+      Physical vehicle inspections conducted by COS inspectors.
+      Each inspection INSPECTS one Vehicle, is CONDUCTED_BY one Inspector,
+      and is typically FOR_AUCTION one Auction. One row per inspection.
+    primary_key:
+      columns:
+        - INSPECTION_KEY
+    dimensions:
+      - name: INSPECTION_KEY
+        expr: INSPECTION_KEY
+        data_type: STRING
+        description: Surrogate key for the inspection
+      - name: VEHICLE_KEY
+        expr: VEHICLE_KEY
+        data_type: STRING
+        description: FK to the vehicle being inspected (INSPECTS relationship)
+      - name: INSPECTOR_UUID
+        expr: INSPECTOR_UUID
+        data_type: STRING
+        description: UUID of the inspector who conducted the inspection (CONDUCTED_BY relationship)
+      - name: SELLER_ACCOUNT_KEY
+        expr: SELLER_ACCOUNT_KEY
+        data_type: STRING
+        description: FK to the seller account that requested the inspection
+      - name: INSPECTION_REQUEST_CITY
+        expr: INSPECTION_REQUEST_CITY
+        data_type: STRING
+        description: City where the inspection took place
+      - name: INSPECTION_REQUEST_SOURCE
+        expr: INSPECTION_REQUEST_SOURCE
+        data_type: STRING
+        description: How the inspection request was initiated
+      - name: INSPECTION_CREATED_AT
+        expr: INSPECTION_CREATED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the inspection was created
+      - name: INSPECTION_STARTED_AT
+        expr: INSPECTION_STARTED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the inspector started the inspection
+      - name: INSPECTION_FINISHED_AT
+        expr: INSPECTION_FINISHED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the inspection was completed
+    measures:
+      - name: TOTAL_INSPECTIONS
+        expr: COUNT(INSPECTION_KEY)
+        data_type: NUMBER
+        description: Total vehicle inspections
+      - name: TOTAL_COMPLETED_INSPECTIONS
+        expr: SUM((INSPECTION_FINISHED_AT IS NOT NULL)::int)
+        data_type: NUMBER
+        description: Inspections that have been completed
+      - name: AVG_INSPECTION_DURATION_MINUTES
+        expr: AVG(INSPECTION_STARTED_TO_FINISHED_MINUTES)
+        data_type: NUMBER
+        description: Average time (minutes) from inspection start to finish
+
+  - name: OPERATIONS_CASE
+    base_table:
+      database: ANALYTICS_DB
+      schema: MART_CORE_PROCESSES
+      table: OPERATIONS_CASES_SEMANTIC_VIEW
+    description: >
+      Post-sale complaint or quality cases. Each case COVERS one Auction
+      and tracks damage items, cost allocation, and resolution timeline.
+      One row per case.
+    primary_key:
+      columns:
+        - CASE_KEY
+    dimensions:
+      - name: CASE_KEY
+        expr: CASE_KEY
+        data_type: STRING
+        description: Surrogate key for the operations case
+      - name: AUCTION_KEY
+        expr: AUCTION_KEY
+        data_type: STRING
+        description: FK to the auction this case covers (COVERS relationship)
+      - name: CASE_RECORD_TYPE
+        expr: CASE_RECORD_TYPE
+        data_type: STRING
+        description: Record type classification of the case
+      - name: CASE_RESPONSIBILITY
+        expr: CASE_RESPONSIBILITY
+        data_type: STRING
+        description: Party responsible for the case (COS, Seller, Inspector, Transport)
+      - name: CASE_PRIORITY
+        expr: CASE_PRIORITY
+        data_type: STRING
+        description: Priority level of the case
+      - name: CASE_IS_CLOSED
+        expr: CASE_IS_CLOSED
+        data_type: BOOLEAN
+        description: Whether the case has been closed
+      - name: CASE_IS_ESCALATED
+        expr: CASE_IS_ESCALATED
+        data_type: BOOLEAN
+        description: Whether the case has been escalated
+      - name: CASE_CREATED_AT
+        expr: CASE_CREATED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the case was opened
+      - name: CASE_CLOSED_AT
+        expr: CASE_CLOSED_AT
+        data_type: TIMESTAMP_NTZ
+        description: Timestamp when the case was closed
+    measures:
+      - name: TOTAL_CASES
+        expr: COUNT(CASE_KEY)
+        data_type: NUMBER
+        description: Total operations cases
+      - name: TOTAL_CLOSED_CASES
+        expr: SUM(CASE_IS_CLOSED::int)
+        data_type: NUMBER
+        description: Closed cases
+      - name: TOTAL_ESCALATED_CASES
+        expr: SUM(CASE_IS_ESCALATED::int)
+        data_type: NUMBER
+        description: Escalated cases
+      - name: AVG_DAYS_TO_CLOSURE
+        expr: AVG(DAYS_CREATION_TO_FINAL_CLOSURE)
+        data_type: NUMBER
+        description: Average days from case creation to final closure
+      - name: TOTAL_SELLER_COST
+        expr: SUM(CASE_COST_COVERED_BY_SELLER)
+        data_type: NUMBER
+        description: Total cost allocated to sellers across all cases
+
+# ============================================================
+# ENTITY RELATIONSHIPS
+# ============================================================
+relationships:
+  - name: auction_involves_vehicle
+    left_table: AUCTION
+    right_table: VEHICLE
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [VEHICLE_KEY]
+    right_table_join_columns: [VEHICLE_KEY]
+
+  - name: auction_listed_by_seller
+    left_table: AUCTION
+    right_table: SELLER_ACCOUNT
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [SELLER_ACCOUNT_KEY]
+    right_table_join_columns: [SELLER_ACCOUNT_KEY]
+
+  - name: auction_won_by_buyer
+    left_table: AUCTION
+    right_table: BUYER_ACCOUNT
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [HIGHEST_BIDDER_ACCOUNT_KEY]
+    right_table_join_columns: [BUYER_ACCOUNT_KEY]
+
+  - name: bid_placed_for_auction
+    left_table: AUCTION_BID
+    right_table: AUCTION
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [AUCTION_KEY]
+    right_table_join_columns: [AUCTION_KEY]
+
+  - name: bid_placed_by_buyer
+    left_table: AUCTION_BID
+    right_table: BUYER_ACCOUNT
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [BIDDING_ACCOUNT_KEY]
+    right_table_join_columns: [BUYER_ACCOUNT_KEY]
+
+  - name: inspection_inspects_vehicle
+    left_table: VEHICLE_INSPECTION
+    right_table: VEHICLE
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [VEHICLE_KEY]
+    right_table_join_columns: [VEHICLE_KEY]
+
+  - name: bnpl_funds_auction
+    left_table: BNPL_ORDER
+    right_table: AUCTION
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [AUCTION_KEY]
+    right_table_join_columns: [AUCTION_KEY]
+
+  - name: bnpl_requested_by_buyer
+    left_table: BNPL_ORDER
+    right_table: BUYER_ACCOUNT
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [BUYER_ACCOUNT_KEY]
+    right_table_join_columns: [BUYER_ACCOUNT_KEY]
+
+  - name: gpr_prices_vehicle
+    left_table: GPR
+    right_table: VEHICLE
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [VEHICLE_KEY]
+    right_table_join_columns: [VEHICLE_KEY]
+
+  - name: gpr_requested_by_seller
+    left_table: GPR
+    right_table: SELLER_ACCOUNT
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [SELLER_ACCOUNT_KEY]
+    right_table_join_columns: [SELLER_ACCOUNT_KEY]
+
+  - name: case_covers_auction
+    left_table: OPERATIONS_CASE
+    right_table: AUCTION
+    relationship_type: many_to_one
+    join_type: left_outer
+    left_table_join_columns: [AUCTION_KEY]
+    right_table_join_columns: [AUCTION_KEY]
+
+# ============================================================
+# FILTERS (reusable query conditions)
+# ============================================================
+filters:
+  - name: successful_auctions
+    table: AUCTION
+    expr: IS_SUCCESSFUL = TRUE
+    description: Only auctions that resulted in a completed sale
+
+  - name: bnpl_auctions
+    table: AUCTION
+    expr: IS_AUCTION_PURCHASED_VIA_BNPL = TRUE
+    description: Auctions purchased via Buy-Now-Pay-Later financing
+
+  - name: hot_bids_only
+    table: AUCTION_BID
+    expr: IS_HOT_BID = TRUE
+    description: Only bids placed during the hot-bid phase
+
+  - name: active_seller_accounts
+    table: SELLER_ACCOUNT
+    expr: SELLER_ACCOUNT_FIRST_SALE_DATE IS NOT NULL
+    description: Seller accounts that have completed at least one sale
+
+  - name: cos_inspected_vehicles
+    table: VEHICLE
+    expr: VEHICLE_IS_INSPECTED_BY_COS = TRUE
+    description: Vehicles that received a COS physical inspection
+
+  - name: approved_bnpl_orders
+    table: BNPL_ORDER
+    expr: IS_BNPL_BOOKED = TRUE
+    description: BNPL orders that were approved and booked
+
+  - name: fulfilled_gprs
+    table: GPR
+    expr: IS_GP_FULFILLED = TRUE
+    description: GPRs that received a guaranteed price
+
+  - name: open_cases
+    table: OPERATIONS_CASE
+    expr: CASE_IS_CLOSED = FALSE
+    description: Operations cases not yet closed
+
+# ============================================================
+# VERIFIED QUERIES
+# ============================================================
+verified_queries:
+  # LEVEL 1: Single-table aggregations
+  - name: auction_success_rate_by_vehicle_make
+    question: "What is the auction success rate by vehicle make?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        VEHICLE_MAKE,
+        COUNT(AUCTION_KEY) AS total_auctions,
+        SUM(IS_SUCCESSFUL::int) AS successful_auctions,
+        ROUND(SUM(IS_SUCCESSFUL::int) / NULLIF(COUNT(AUCTION_KEY), 0) * 100, 2) AS success_rate_pct
+      FROM AUCTIONS_SEMANTIC_VIEW
+      GROUP BY VEHICLE_MAKE
+      ORDER BY total_auctions DESC
+
+  - name: top_buyer_accounts_by_gmv
+    question: "Which buyer accounts drove the most GMV this year?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        HIGHEST_BIDDER_ACCOUNT_BUSINESS_NAME AS buyer_name,
+        COUNT(AUCTION_KEY) AS auctions_won,
+        SUM(AUCTION_GMV) AS total_gmv
+      FROM AUCTIONS_SEMANTIC_VIEW
+      WHERE IS_SUCCESSFUL = TRUE
+        AND YEAR(AUCTION_REFERENCE_AT) = YEAR(CURRENT_DATE)
+      GROUP BY HIGHEST_BIDDER_ACCOUNT_BUSINESS_NAME
+      ORDER BY total_gmv DESC
+      LIMIT 20
+
+  - name: bnpl_approval_rate_by_month
+    question: "What is the BNPL approval rate by month?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        DATE_TRUNC('month', BNPL_CREATED_AT) AS month,
+        COUNT(BUY_NOW_PAY_LATER_ORDER_KEY) AS total_applications,
+        SUM(IS_BNPL_AUCTION_APPROVED::int) AS approved,
+        ROUND(SUM(IS_BNPL_AUCTION_APPROVED::int) / NULLIF(COUNT(BUY_NOW_PAY_LATER_ORDER_KEY), 0) * 100, 2) AS approval_rate_pct
+      FROM BUY_NOW_PAY_LATER_ORDER_SEMANTIC_VIEW
+      GROUP BY 1
+      ORDER BY 1 DESC
+
+  # LEVEL 2: Multi-table joins using declared relationships
+  - name: seller_gmv_and_case_rate
+    question: "For each seller account, what is their total GMV and post-sale case rate?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        s.SELLER_ACCOUNT_BUSINESS_NAME,
+        COUNT(DISTINCT a.AUCTION_KEY) AS total_auctions,
+        SUM(a.AUCTION_GMV) AS total_gmv,
+        COUNT(DISTINCT c.CASE_KEY) AS total_cases,
+        ROUND(COUNT(DISTINCT c.CASE_KEY) / NULLIF(COUNT(DISTINCT a.AUCTION_KEY), 0) * 100, 2) AS case_rate_pct
+      FROM AUCTIONS_SEMANTIC_VIEW a
+      JOIN SELLER_ACCOUNT_SEMANTIC_VIEW s ON a.SELLER_ACCOUNT_KEY = s.SELLER_ACCOUNT_KEY
+      LEFT JOIN OPERATIONS_CASES_SEMANTIC_VIEW c ON a.AUCTION_KEY = c.AUCTION_KEY
+      WHERE a.IS_SUCCESSFUL = TRUE
+      GROUP BY s.SELLER_ACCOUNT_BUSINESS_NAME
+      ORDER BY total_gmv DESC
+
+  - name: vehicle_journey_from_gpr_to_auction
+    question: "How many vehicles with a GPR successfully reached auction and sold?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        COUNT(DISTINCT g.VEHICLE_KEY) AS vehicles_with_gpr,
+        COUNT(DISTINCT a.VEHICLE_KEY) AS vehicles_reaching_auction,
+        COUNT(DISTINCT CASE WHEN a.IS_SUCCESSFUL THEN a.VEHICLE_KEY END) AS vehicles_sold,
+        ROUND(COUNT(DISTINCT a.VEHICLE_KEY) / NULLIF(COUNT(DISTINCT g.VEHICLE_KEY), 0) * 100, 2) AS gpr_to_auction_rate_pct,
+        ROUND(COUNT(DISTINCT CASE WHEN a.IS_SUCCESSFUL THEN a.VEHICLE_KEY END) / NULLIF(COUNT(DISTINCT g.VEHICLE_KEY), 0) * 100, 2) AS gpr_to_sold_rate_pct
+      FROM GUARANTEED_PRICE_REQUEST_SEMANTIC_VIEW g
+      LEFT JOIN AUCTIONS_SEMANTIC_VIEW a ON g.VEHICLE_KEY = a.VEHICLE_KEY
+
+  # LEVEL 3: Cross-entity network traversal
+  - name: buyer_full_activity_profile
+    question: "What is the complete activity profile for a given buyer account (auctions won, bids placed, BNPL orders)?"
+    verified_at: "2026-03-23"
+    sql: |
+      SELECT
+        b.BUYER_ACCOUNT_BUSINESS_NAME,
+        COUNT(DISTINCT a.AUCTION_KEY) AS auctions_won,
+        COUNT(DISTINCT bid.AUCTION_BID_KEY) AS total_bids_placed,
+        COUNT(DISTINCT bnpl.BUY_NOW_PAY_LATER_ORDER_KEY) AS bnpl_orders,
+        SUM(a.AUCTION_GMV) AS total_gmv_purchased,
+        AVG(bid.BID_TO_MAP_RATIO) AS avg_bid_to_map_ratio
+      FROM BUYER_ACCOUNT_SEMANTIC_VIEW b
+      LEFT JOIN AUCTIONS_SEMANTIC_VIEW a
+        ON b.BUYER_ACCOUNT_KEY = a.HIGHEST_BIDDER_ACCOUNT_KEY AND a.IS_SUCCESSFUL = TRUE
+      LEFT JOIN AUCTION_BID_SEMANTIC_VIEW bid
+        ON b.BUYER_ACCOUNT_KEY = bid.BIDDING_ACCOUNT_KEY
+      LEFT JOIN BUY_NOW_PAY_LATER_ORDER_SEMANTIC_VIEW bnpl
+        ON b.BUYER_ACCOUNT_KEY = bnpl.BUYER_ACCOUNT_KEY
+      GROUP BY b.BUYER_ACCOUNT_BUSINESS_NAME
+      ORDER BY total_gmv_purchased DESC NULLS LAST
